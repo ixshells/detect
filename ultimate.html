@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>终极版 - 人脸检测（BlazeFace模型）</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #fff;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            color: #fff;
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .video-section {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+        .video-container {
+            position: relative;
+            width: 100%;
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .gallery-section {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+        .gallery-image {
+            width: 100%;
+            height: 400px;
+            object-fit: cover;
+            border-radius: 10px;
+            margin-bottom: 15px;
+        }
+        .image-title {
+            text-align: center;
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+        .nav-btn {
+            flex: 1;
+            padding: 15px;
+            font-size: 1rem;
+            font-weight: 600;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .nav-btn:hover {
+            transform: translateY(-2px);
+        }
+        .nav-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .image-counter {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: #667eea;
+        }
+        .status-panel {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            margin-bottom: 20px;
+        }
+        .status-panel h3 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            margin: 5px 0;
+            background: #f5f5f5;
+            border-radius: 5px;
+            color: #333;
+        }
+        .status-label {
+            font-weight: bold;
+        }
+        .status-value {
+            color: #667eea;
+        }
+        .status-value.success {
+            color: #4caf50;
+        }
+        .status-value.error {
+            color: #f44336;
+        }
+        .info-box {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.1);
+        }
+        .info-box h3 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+        .info-box ul {
+            list-style: none;
+            padding: 0;
+            color: #333;
+        }
+        .info-box li {
+            padding: 5px 0;
+            padding-left: 20px;
+            position: relative;
+        }
+        .info-box li:before {
+            content: "✓";
+            position: absolute;
+            left: 0;
+            color: #667eea;
+            font-weight: bold;
+        }
+        #main-status {
+            text-align: center;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 10px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            background: #ffc107;
+            color: #000;
+        }
+        #main-status.ready {
+            background: #4caf50;
+            color: white;
+        }
+        #main-status.error {
+            background: #f44336;
+            color: white;
+        }
+        @media (max-width: 968px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 终极版 - 人脸识别相册</h1>
+        <div id="main-status">正在初始化...</div>
+
+        <div class="main-content">
+            <!-- 摄像头区域 -->
+            <div class="video-section">
+                <h3 style="color: #333; margin-bottom: 15px;">📹 摄像头</h3>
+                <div class="video-container">
+                    <video id="video" autoplay playsinline></video>
+                    <canvas id="canvas"></canvas>
+                </div>
+            </div>
+
+            <!-- 相册区域 -->
+            <div class="gallery-section">
+                <h3 style="color: #333; margin-bottom: 15px;">🖼️ 相册</h3>
+                <img id="gallery-image" class="gallery-image" src="" alt="Gallery">
+                <div class="image-title" id="image-title"></div>
+                <div class="controls">
+                    <button id="prev-btn" class="nav-btn">◀ 上一张</button>
+                    <div class="image-counter">
+                        <span id="current-index">1</span> / <span id="total-images">6</span>
+                    </div>
+                    <button id="next-btn" class="nav-btn">下一张 ▶</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 状态面板 -->
+        <div class="status-panel">
+            <h3>📊 实时状态</h3>
+            <div class="status-item">
+                <span class="status-label">摄像头:</span>
+                <span class="status-value" id="camera-status">未启动</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">AI模型:</span>
+                <span class="status-value" id="model-status">未加载</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">检测帧数:</span>
+                <span class="status-value" id="frame-count">0</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">检测到人脸:</span>
+                <span class="status-value" id="face-count">0</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">头部方向:</span>
+                <span class="status-value" id="head-direction">CENTER</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">左转计数:</span>
+                <span class="status-value" id="left-count">0</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">右转计数:</span>
+                <span class="status-value" id="right-count">0</span>
+            </div>
+        </div>
+
+        <!-- 提示信息 -->
+        <div class="info-box">
+            <h3>💡 使用说明</h3>
+            <ul>
+                <li>本版本使用BlazeFace模型，检测速度更快</li>
+                <li>向左转头 → 切换到上一张图片</li>
+                <li>向右转头 → 切换到下一张图片</li>
+                <li>需要连续3次相同方向才会触发切换</li>
+                <li>也可以使用按钮或键盘左右箭头键控制</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- 使用BlazeFace模型，更快更准确 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7"></script>
+    <script>
+        // 相册图片数据
+        const images = [
+            {
+                id: 1,
+                url: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?q=80&w=2832&auto=format&fit=crop",
+                title: "Mountain Vista",
+            },
+            {
+                id: 2,
+                url: "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?q=80&w=2600&auto=format&fit=crop",
+                title: "City Lights",
+            },
+            {
+                id: 3,
+                url: "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=2000&auto=format&fit=crop",
+                title: "Tech Circuit",
+            },
+            {
+                id: 4,
+                url: "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?q=80&w=2600&auto=format&fit=crop",
+                title: "Forest Path",
+            },
+            {
+                id: 5,
+                url: "https://images.unsplash.com/photo-1486325212027-8081e485255e?q=80&w=2000&auto=format&fit=crop",
+                title: "Urban Building",
+            },
+            {
+                id: 6,
+                url: "https://images.unsplash.com/photo-1541701494587-cb58502866ab?q=80&w=2000&auto=format&fit=crop",
+                title: "Abstract Waves",
+            }
+        ];
+
+        // DOM元素
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const galleryImage = document.getElementById('gallery-image');
+        const imageTitle = document.getElementById('image-title');
+        const currentIndexEl = document.getElementById('current-index');
+        const totalImagesEl = document.getElementById('total-images');
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+        const mainStatusEl = document.getElementById('main-status');
+
+        // 状态变量
+        let currentIndex = 0;
+        let model = null;
+        let frameCount = 0;
+        let faceDetectedCount = 0;
+        let consecutiveLeftCount = 0;
+        let consecutiveRightCount = 0;
+        let lastActionTime = 0;
+        const CONSECUTIVE_THRESHOLD = 3;
+        const ACTION_COOLDOWN = 1000;
+
+        // 更新状态
+        function updateInfo(id, value) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = value;
+        }
+
+        function updateMainStatus(msg, className) {
+            mainStatusEl.textContent = msg;
+            mainStatusEl.className = className || '';
+        }
+
+        // 初始化相册
+        function updateGallery() {
+            const image = images[currentIndex];
+            galleryImage.src = image.url;
+            imageTitle.textContent = image.title;
+            currentIndexEl.textContent = currentIndex + 1;
+            totalImagesEl.textContent = images.length;
+            prevBtn.disabled = currentIndex === 0;
+            nextBtn.disabled = currentIndex === images.length - 1;
+            console.log(`📷 切换到图片 ${currentIndex + 1}: ${image.title}`);
+        }
+
+        function prevImage() {
+            if (currentIndex > 0) {
+                currentIndex--;
+                updateGallery();
+            }
+        }
+
+        function nextImage() {
+            if (currentIndex < images.length - 1) {
+                currentIndex++;
+                updateGallery();
+            }
+        }
+
+        // 按钮事件
+        prevBtn.addEventListener('click', prevImage);
+        nextBtn.addEventListener('click', nextImage);
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') prevImage();
+            else if (e.key === 'ArrowRight') nextImage();
+        });
+
+        // 初始化
+        async function init() {
+            console.log('🚀 开始初始化...');
+
+            try {
+                // 显示第一张图片
+                updateGallery();
+
+                // 1. 启动摄像头
+                console.log('📷 启动摄像头...');
+                updateMainStatus('正在启动摄像头...');
+
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    },
+                    audio: false
+                });
+
+                video.srcObject = stream;
+                await new Promise(resolve => {
+                    video.onloadedmetadata = () => {
+                        video.play();
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        console.log(`✅ 摄像头启动成功: ${video.videoWidth}x${video.videoHeight}`);
+                        updateInfo('camera-status', '✅ 运行中');
+                        resolve();
+                    };
+                });
+
+                // 2. 加载BlazeFace模型
+                console.log('🤖 加载BlazeFace模型...');
+                updateMainStatus('正在加载AI模型...');
+
+                if (typeof blazeface === 'undefined') {
+                    throw new Error('BlazeFace库未加载');
+                }
+
+                model = await blazeface.load();
+                console.log('✅ BlazeFace模型加载成功');
+                updateInfo('model-status', '✅ BlazeFace已加载');
+                updateMainStatus('✅ 准备就绪 - 请面向摄像头', 'ready');
+
+                // 3. 开始检测
+                console.log('👀 开始人脸检测...');
+                detect();
+
+            } catch (error) {
+                console.error('❌ 初始化失败:', error);
+                updateMainStatus('❌ 初始化失败: ' + error.message, 'error');
+                updateInfo('camera-status', '❌ 失败');
+                updateInfo('model-status', '❌ 失败');
+            }
+        }
+
+        // 检测循环
+        async function detect() {
+            if (!model) return;
+
+            frameCount++;
+            updateInfo('frame-count', frameCount);
+
+            try {
+                const predictions = await model.estimateFaces(video, false);
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                if (predictions.length > 0) {
+                    faceDetectedCount++;
+                    updateInfo('face-count', faceDetectedCount);
+
+                    if (faceDetectedCount === 1) {
+                        console.log('🎉 首次检测到人脸！');
+                        updateMainStatus('✅ 检测到人脸 - 可以开始转头控制', 'ready');
+                    }
+
+                    const face = predictions[0];
+                    const start = face.topLeft;
+                    const end = face.bottomRight;
+                    const size = [end[0] - start[0], end[1] - start[1]];
+
+                    // 绘制红色边框
+                    ctx.strokeStyle = '#ff0000';
+                    ctx.lineWidth = 6;
+                    ctx.strokeRect(start[0], start[1], size[0], size[1]);
+
+                    // 半透明填充
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.15)';
+                    ctx.fillRect(start[0], start[1], size[0], size[1]);
+
+                    // 标签
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fillRect(start[0], start[1] - 35, 120, 35);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 20px Arial';
+                    ctx.fillText('FACE', start[0] + 10, start[1] - 10);
+
+                    // 获取关键点
+                    const landmarks = face.landmarks;
+                    const leftEye = landmarks[0];
+                    const rightEye = landmarks[1];
+                    const nose = landmarks[2];
+
+                    // 绘制关键点
+                    [leftEye, rightEye].forEach(point => {
+                        ctx.beginPath();
+                        ctx.arc(point[0], point[1], 5, 0, 2 * Math.PI);
+                        ctx.fillStyle = '#00ffff';
+                        ctx.fill();
+                    });
+
+                    ctx.beginPath();
+                    ctx.arc(nose[0], nose[1], 5, 0, 2 * Math.PI);
+                    ctx.fillStyle = '#ffff00';
+                    ctx.fill();
+
+                    // 计算头部方向
+                    const eyeCenterX = (leftEye[0] + rightEye[0]) / 2;
+                    const offset = nose[0] - eyeCenterX;
+                    const faceWidth = Math.abs(rightEye[0] - leftEye[0]);
+                    const threshold = faceWidth * 0.15; // 降低阈值，更容易触发
+
+                    let direction = 'CENTER';
+                    if (offset > threshold) {
+                        direction = 'LEFT';
+                        consecutiveLeftCount++;
+                        consecutiveRightCount = 0;
+                    } else if (offset < -threshold) {
+                        direction = 'RIGHT';
+                        consecutiveRightCount++;
+                        consecutiveLeftCount = 0;
+                    } else {
+                        consecutiveLeftCount = 0;
+                        consecutiveRightCount = 0;
+                    }
+
+                    updateInfo('head-direction', direction);
+                    updateInfo('left-count', consecutiveLeftCount);
+                    updateInfo('right-count', consecutiveRightCount);
+
+                    // 显示方向
+                    if (direction !== 'CENTER') {
+                        ctx.fillStyle = 'rgba(255, 255, 0, 0.8)';
+                        ctx.fillRect(canvas.width / 2 - 80, canvas.height - 60, 160, 50);
+                        ctx.fillStyle = '#000';
+                        ctx.font = 'bold 28px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText(direction === 'LEFT' ? '← LEFT' : 'RIGHT →', canvas.width / 2, canvas.height - 25);
+                        ctx.textAlign = 'left';
+                    }
+
+                    // 检查是否触发切换
+                    const now = Date.now();
+                    if (now - lastActionTime > ACTION_COOLDOWN) {
+                        if (consecutiveLeftCount >= CONSECUTIVE_THRESHOLD) {
+                            console.log(`🎯 向左转头 ${consecutiveLeftCount} 次 - 上一张`);
+                            prevImage();
+                            consecutiveLeftCount = 0;
+                            lastActionTime = now;
+                        } else if (consecutiveRightCount >= CONSECUTIVE_THRESHOLD) {
+                            console.log(`🎯 向右转头 ${consecutiveRightCount} 次 - 下一张`);
+                            nextImage();
+                            consecutiveRightCount = 0;
+                            lastActionTime = now;
+                        }
+                    }
+
+                    // 调试信息
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                    ctx.fillRect(10, canvas.height - 100, 200, 90);
+                    ctx.fillStyle = '#00ff00';
+                    ctx.font = '14px monospace';
+                    ctx.fillText(`眼睛: ${eyeCenterX.toFixed(0)}`, 15, canvas.height - 75);
+                    ctx.fillText(`鼻尖: ${nose[0].toFixed(0)}`, 15, canvas.height - 55);
+                    ctx.fillText(`偏移: ${offset.toFixed(1)}`, 15, canvas.height - 35);
+                    ctx.fillText(`方向: ${direction}`, 15, canvas.height - 15);
+
+                    if (frameCount % 30 === 0) {
+                        console.log(`✅ 帧#${frameCount} - 人脸: (${start[0].toFixed(0)}, ${start[1].toFixed(0)}), 方向: ${direction}`);
+                    }
+
+                } else {
+                    // 未检测到人脸
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.8)';
+                    ctx.fillRect(0, canvas.height / 2 - 40, canvas.width, 80);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 24px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('❌ 未检测到人脸', canvas.width / 2, canvas.height / 2 - 5);
+                    ctx.font = '16px Arial';
+                    ctx.fillText('请正面对着摄像头', canvas.width / 2, canvas.height / 2 + 25);
+                    ctx.textAlign = 'left';
+
+                    updateInfo('head-direction', 'CENTER');
+                    consecutiveLeftCount = 0;
+                    consecutiveRightCount = 0;
+                    updateInfo('left-count', 0);
+                    updateInfo('right-count', 0);
+
+                    if (frameCount % 60 === 0 && faceDetectedCount === 0) {
+                        console.log(`⚠️ 帧#${frameCount} - 仍未检测到人脸`);
+                    }
+                }
+
+            } catch (error) {
+                console.error('❌ 检测错误:', error);
+            }
+
+            requestAnimationFrame(detect);
+        }
+
+        // 启动应用
+        window.addEventListener('load', () => {
+            console.log('='.repeat(50));
+            console.log('🎨 人脸识别相册应用 - BlazeFace版本');
+            console.log('='.repeat(50));
+            setTimeout(init, 500);
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>人脸检测测试页面</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                padding: 20px;
+                background: #f0f0f0;
+            }
+            .container {
+                max-width: 800px;
+                margin: 0 auto;
+                background: white;
+                padding: 20px;
+                border-radius: 10px;
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            }
+            h1 {
+                color: #333;
+            }
+            #video {
+                width: 100%;
+                max-width: 640px;
+                border: 2px solid #333;
+                border-radius: 5px;
+            }
+            #canvas {
+                position: absolute;
+                top: 0;
+                left: 0;
+                pointer-events: none;
+            }
+            .video-wrapper {
+                position: relative;
+                display: inline-block;
+            }
+            #log {
+                margin-top: 20px;
+                padding: 10px;
+                background: #000;
+                color: #0f0;
+                font-family: monospace;
+                font-size: 12px;
+                max-height: 300px;
+                overflow-y: auto;
+                border-radius: 5px;
+            }
+            .log-entry {
+                margin: 2px 0;
+            }
+            .error {
+                color: #f00;
+            }
+            .success {
+                color: #0f0;
+            }
+            .info {
+                color: #0ff;
+            }
+            #status {
+                padding: 10px;
+                margin: 10px 0;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            .status-loading {
+                background: #ffc107;
+            }
+            .status-ready {
+                background: #4caf50;
+                color: white;
+            }
+            .status-error {
+                background: #f44336;
+                color: white;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>🔍 人脸检测测试页面</h1>
+            <div id="status" class="status-loading">正在初始化...</div>
+
+            <div class="video-wrapper">
+                <video id="video" autoplay playsinline></video>
+                <canvas id="canvas"></canvas>
+            </div>
+
+            <div id="log"></div>
+        </div>
+
+        <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.2"></script>
+        <script>
+            const logEl = document.getElementById("log");
+            const statusEl = document.getElementById("status");
+            const video = document.getElementById("video");
+            const canvas = document.getElementById("canvas");
+            const ctx = canvas.getContext("2d");
+
+            let model = null;
+            let isProcessing = false;
+            let detectionCount = 0;
+
+            function log(message, type = "info") {
+                const timestamp = new Date().toLocaleTimeString();
+                const entry = document.createElement("div");
+                entry.className = `log-entry ${type}`;
+                entry.textContent = `[${timestamp}] ${message}`;
+                logEl.appendChild(entry);
+                logEl.scrollTop = logEl.scrollHeight;
+                console.log(message);
+            }
+
+            function updateStatus(message, className) {
+                statusEl.textContent = message;
+                statusEl.className = className;
+            }
+
+            async function setupCamera() {
+                log("📷 请求摄像头访问权限...", "info");
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            width: { ideal: 640 },
+                            height: { ideal: 480 },
+                            facingMode: "user",
+                        },
+                        audio: false,
+                    });
+
+                    video.srcObject = stream;
+
+                    return new Promise((resolve) => {
+                        video.onloadedmetadata = () => {
+                            video.play();
+                            canvas.width = video.videoWidth;
+                            canvas.height = video.videoHeight;
+                            log(
+                                `✅ 摄像头启动成功! 分辨率: ${video.videoWidth}x${video.videoHeight}`,
+                                "success",
+                            );
+                            resolve();
+                        };
+                    });
+                } catch (error) {
+                    log(`❌ 摄像头访问失败: ${error.message}`, "error");
+                    throw error;
+                }
+            }
+
+            async function loadModel() {
+                log("🤖 开始加载 TensorFlow.js...", "info");
+                try {
+                    // 检查 TensorFlow.js 是否加载
+                    if (typeof tf === "undefined") {
+                        throw new Error("TensorFlow.js 未加载");
+                    }
+                    log(`✅ TensorFlow.js 版本: ${tf.version.tfjs}`, "success");
+
+                    // 检查人脸检测库是否加载
+                    if (typeof faceLandmarksDetection === "undefined") {
+                        throw new Error("Face Landmarks Detection 库未加载");
+                    }
+                    log("✅ Face Landmarks Detection 库已加载", "success");
+
+                    log("⏳ 正在创建人脸检测模型...", "info");
+                    model = await faceLandmarksDetection.createDetector(
+                        faceLandmarksDetection.SupportedModels
+                            .MediaPipeFaceMesh,
+                        {
+                            runtime: "tfjs",
+                            refineLandmarks: false,
+                            maxFaces: 1,
+                        },
+                    );
+                    log("✅ 模型创建成功!", "success");
+                } catch (error) {
+                    log(`❌ 模型加载失败: ${error.message}`, "error");
+                    throw error;
+                }
+            }
+
+            async function detectFace() {
+                if (!model || !video.videoWidth) {
+                    requestAnimationFrame(detectFace);
+                    return;
+                }
+
+                if (!isProcessing) {
+                    isProcessing = true;
+
+                    try {
+                        const startTime = performance.now();
+                        const faces = await model.estimateFaces(video, {
+                            flipHorizontal: false,
+                        });
+                        const detectTime = performance.now() - startTime;
+
+                        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                        // 显示检测性能
+                        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                        ctx.fillRect(canvas.width - 210, 10, 200, 30);
+                        ctx.fillStyle = "#00ff00";
+                        ctx.font = "14px monospace";
+                        ctx.fillText(
+                            `检测用时: ${detectTime.toFixed(1)}ms`,
+                            canvas.width - 200,
+                            30,
+                        );
+
+                        if (faces.length > 0) {
+                            detectionCount++;
+
+                            if (detectionCount === 1) {
+                                log("🎉 首次检测到人脸!", "success");
+                            }
+
+                            if (detectionCount % 30 === 0) {
+                                log(
+                                    `✅ 已检测 ${detectionCount} 帧 - 检测到 ${faces.length} 个人脸 - 平均 ${detectTime.toFixed(1)}ms/帧`,
+                                    "success",
+                                );
+                            }
+
+                            const face = faces[0];
+                            const box = face.box;
+
+                            // 绘制红色边框
+                            ctx.strokeStyle = "#ff0000";
+                            ctx.lineWidth = 5;
+                            ctx.strokeRect(
+                                box.xMin,
+                                box.yMin,
+                                box.width,
+                                box.height,
+                            );
+
+                            // 绘制半透明红色填充
+                            ctx.fillStyle = "rgba(255, 0, 0, 0.1)";
+                            ctx.fillRect(
+                                box.xMin,
+                                box.yMin,
+                                box.width,
+                                box.height,
+                            );
+
+                            // 绘制标签
+                            ctx.fillStyle = "#ff0000";
+                            ctx.fillRect(box.xMin, box.yMin - 30, 100, 30);
+                            ctx.fillStyle = "#ffffff";
+                            ctx.font = "bold 18px Arial";
+                            ctx.fillText("FACE", box.xMin + 10, box.yMin - 8);
+
+                            // 绘制关键点
+                            const noseTip = face.keypoints[1];
+                            const leftEye = face.keypoints[33];
+                            const rightEye = face.keypoints[263];
+
+                            // 鼻尖
+                            ctx.beginPath();
+                            ctx.arc(noseTip.x, noseTip.y, 5, 0, 2 * Math.PI);
+                            ctx.fillStyle = "#ffff00";
+                            ctx.fill();
+
+                            // 眼睛
+                            ctx.beginPath();
+                            ctx.arc(leftEye.x, leftEye.y, 5, 0, 2 * Math.PI);
+                            ctx.fillStyle = "#00ffff";
+                            ctx.fill();
+
+                            ctx.beginPath();
+                            ctx.arc(rightEye.x, rightEye.y, 5, 0, 2 * Math.PI);
+                            ctx.fillStyle = "#00ffff";
+                            ctx.fill();
+
+                            // 计算头部方向
+                            const eyeCenterX = (leftEye.x + rightEye.x) / 2;
+                            const offset = noseTip.x - eyeCenterX;
+                            const faceWidth = Math.abs(rightEye.x - leftEye.x);
+                            const threshold = faceWidth * 0.25;
+
+                            let direction = "center";
+                            if (offset > threshold) {
+                                direction = "left";
+                            } else if (offset < -threshold) {
+                                direction = "right";
+                            }
+
+                            // 显示调试信息
+                            ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                            ctx.fillRect(10, canvas.height - 90, 250, 85);
+                            ctx.fillStyle = "#00ff00";
+                            ctx.font = "14px monospace";
+                            ctx.fillText(
+                                `眼睛中心: ${eyeCenterX.toFixed(1)}`,
+                                15,
+                                canvas.height - 70,
+                            );
+                            ctx.fillText(
+                                `鼻尖: ${noseTip.x.toFixed(1)}`,
+                                15,
+                                canvas.height - 50,
+                            );
+                            ctx.fillText(
+                                `偏移: ${offset.toFixed(1)}`,
+                                15,
+                                canvas.height - 30,
+                            );
+                            ctx.fillText(
+                                `方向: ${direction.toUpperCase()}`,
+                                15,
+                                canvas.height - 10,
+                            );
+                        } else {
+                            // 没有检测到人脸 - 显示提示
+                            ctx.fillStyle = "rgba(255, 0, 0, 0.8)";
+                            ctx.fillRect(10, 10, canvas.width - 20, 60);
+                            ctx.fillStyle = "#ffffff";
+                            ctx.font = "bold 20px Arial";
+                            ctx.fillText("❌ 未检测到人脸", 20, 35);
+                            ctx.font = "14px Arial";
+                            ctx.fillText(
+                                "请确保面部完整出现在画面中，光线充足",
+                                20,
+                                55,
+                            );
+
+                            if (
+                                detectionCount > 0 &&
+                                detectionCount % 60 === 0
+                            ) {
+                                log("⚠️ 未检测到人脸", "info");
+                            } else if (detectionCount === 0) {
+                                log("⚠️ 等待检测人脸...", "info");
+                            }
+                        }
+                    } catch (error) {
+                        log(`❌ 检测错误: ${error.message}`, "error");
+                    }
+
+                    isProcessing = false;
+                }
+
+                requestAnimationFrame(detectFace);
+            }
+
+            async function init() {
+                log("=".repeat(50), "info");
+                log("🎨 人脸检测测试程序启动", "info");
+                log("=".repeat(50), "info");
+
+                try {
+                    await setupCamera();
+                    await loadModel();
+
+                    updateStatus(
+                        "✅ 准备就绪 - 正在检测人脸...",
+                        "status-ready",
+                    );
+                    log("👀 开始人脸检测循环...", "success");
+
+                    detectFace();
+                } catch (error) {
+                    updateStatus(
+                        `❌ 初始化失败: ${error.message}`,
+                        "status-error",
+                    );
+                    log(`❌ 初始化失败: ${error.message}`, "error");
+                }
+            }
+
+            // 页面加载完成后启动
+            window.addEventListener("load", () => {
+                log("📄 页面加载完成", "info");
+                init();
+            });
+        </script>
+    </body>
+</html>

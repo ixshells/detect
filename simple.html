@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>简化测试版 - 人脸检测</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                padding: 20px;
+                background: #1a1a1a;
+                color: #fff;
+                text-align: center;
+            }
+            h1 {
+                color: #00ff00;
+            }
+            .video-container {
+                position: relative;
+                display: inline-block;
+                margin: 20px auto;
+            }
+            video {
+                display: block;
+                width: 640px;
+                height: 480px;
+                border: 5px solid #00ff00;
+                border-radius: 10px;
+                background: #000;
+            }
+            canvas {
+                position: absolute;
+                top: 0;
+                left: 0;
+                border: 5px solid transparent;
+                border-radius: 10px;
+            }
+            #status {
+                padding: 15px;
+                margin: 20px;
+                border-radius: 10px;
+                font-size: 18px;
+                font-weight: bold;
+                background: #ffc107;
+                color: #000;
+            }
+            #status.ready {
+                background: #4caf50;
+                color: white;
+            }
+            #status.error {
+                background: #f44336;
+                color: white;
+            }
+            .info {
+                background: #2a2a2a;
+                padding: 20px;
+                margin: 20px auto;
+                max-width: 600px;
+                border-radius: 10px;
+                text-align: left;
+            }
+            .info-item {
+                padding: 8px;
+                margin: 5px 0;
+                background: #333;
+                border-radius: 5px;
+            }
+            .label {
+                color: #00ffff;
+                font-weight: bold;
+            }
+            .value {
+                color: #ffff00;
+                float: right;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>🎯 简化测试版 - 人脸检测</h1>
+        <div id="status">正在初始化...</div>
+
+        <div class="video-container">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="info">
+            <h3>📊 实时信息</h3>
+            <div class="info-item">
+                <span class="label">状态:</span>
+                <span class="value" id="info-status">初始化中</span>
+            </div>
+            <div class="info-item">
+                <span class="label">检测帧数:</span>
+                <span class="value" id="frame-count">0</span>
+            </div>
+            <div class="info-item">
+                <span class="label">检测到人脸:</span>
+                <span class="value" id="face-count">0</span>
+            </div>
+            <div class="info-item">
+                <span class="label">头部方向:</span>
+                <span class="value" id="direction">-</span>
+            </div>
+        </div>
+
+        <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.2"></script>
+        <script>
+            const video = document.getElementById("video");
+            const canvas = document.getElementById("canvas");
+            const ctx = canvas.getContext("2d");
+            const statusEl = document.getElementById("status");
+
+            let model = null;
+            let frameCount = 0;
+            let faceCount = 0;
+
+            function updateStatus(msg, className) {
+                statusEl.textContent = msg;
+                statusEl.className = className || "";
+            }
+
+            function updateInfo(id, value) {
+                const el = document.getElementById(id);
+                if (el) el.textContent = value;
+            }
+
+            async function init() {
+                console.log("🚀 开始初始化...");
+
+                try {
+                    // 1. 启动摄像头
+                    console.log("📷 启动摄像头...");
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: { width: 640, height: 480, facingMode: "user" },
+                        audio: false,
+                    });
+
+                    video.srcObject = stream;
+                    await new Promise((resolve) => {
+                        video.onloadedmetadata = () => {
+                            video.play();
+                            canvas.width = video.videoWidth;
+                            canvas.height = video.videoHeight;
+                            console.log(
+                                `✅ 摄像头启动成功: ${video.videoWidth}x${video.videoHeight}`,
+                            );
+                            resolve();
+                        };
+                    });
+
+                    // 2. 加载模型
+                    console.log("🤖 加载AI模型...");
+                    updateStatus("加载模型中...");
+
+                    model = await faceLandmarksDetection.createDetector(
+                        faceLandmarksDetection.SupportedModels
+                            .MediaPipeFaceMesh,
+                        {
+                            runtime: "tfjs",
+                            refineLandmarks: false,
+                            maxFaces: 1,
+                        },
+                    );
+
+                    console.log("✅ 模型加载成功");
+                    updateStatus("✅ 准备就绪 - 正在检测", "ready");
+                    updateInfo("info-status", "运行中");
+
+                    // 3. 开始检测
+                    console.log("👀 开始检测循环...");
+                    detect();
+                } catch (error) {
+                    console.error("❌ 初始化失败:", error);
+                    updateStatus("❌ 初始化失败: " + error.message, "error");
+                    updateInfo("info-status", "失败");
+                }
+            }
+
+            async function detect() {
+                if (!model) return;
+
+                frameCount++;
+                updateInfo("frame-count", frameCount);
+
+                try {
+                    const faces = await model.estimateFaces(video);
+
+                    // 清空画布
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                    if (faces.length > 0) {
+                        faceCount++;
+                        updateInfo("face-count", faceCount);
+
+                        if (faceCount === 1) {
+                            console.log("🎉 首次检测到人脸！");
+                        }
+
+                        const face = faces[0];
+                        const box = face.box;
+
+                        // 绘制红色边框
+                        ctx.strokeStyle = "#ff0000";
+                        ctx.lineWidth = 6;
+                        ctx.strokeRect(
+                            box.xMin,
+                            box.yMin,
+                            box.width,
+                            box.height,
+                        );
+
+                        // 绘制半透明红色填充
+                        ctx.fillStyle = "rgba(255, 0, 0, 0.15)";
+                        ctx.fillRect(box.xMin, box.yMin, box.width, box.height);
+
+                        // 绘制标签
+                        ctx.fillStyle = "#ff0000";
+                        ctx.fillRect(box.xMin, box.yMin - 35, 120, 35);
+                        ctx.fillStyle = "#ffffff";
+                        ctx.font = "bold 20px Arial";
+                        ctx.fillText("FACE", box.xMin + 10, box.yMin - 10);
+
+                        // 关键点
+                        const noseTip = face.keypoints[1];
+                        const leftEye = face.keypoints[33];
+                        const rightEye = face.keypoints[263];
+
+                        // 鼻尖 - 黄色
+                        ctx.beginPath();
+                        ctx.arc(noseTip.x, noseTip.y, 6, 0, 2 * Math.PI);
+                        ctx.fillStyle = "#ffff00";
+                        ctx.fill();
+
+                        // 眼睛 - 青色
+                        ctx.beginPath();
+                        ctx.arc(leftEye.x, leftEye.y, 6, 0, 2 * Math.PI);
+                        ctx.fillStyle = "#00ffff";
+                        ctx.fill();
+
+                        ctx.beginPath();
+                        ctx.arc(rightEye.x, rightEye.y, 6, 0, 2 * Math.PI);
+                        ctx.fillStyle = "#00ffff";
+                        ctx.fill();
+
+                        // 计算方向
+                        const eyeCenterX = (leftEye.x + rightEye.x) / 2;
+                        const offset = noseTip.x - eyeCenterX;
+                        const faceWidth = Math.abs(rightEye.x - leftEye.x);
+                        const threshold = faceWidth * 0.2;
+
+                        let direction = "CENTER";
+                        if (offset > threshold) {
+                            direction = "LEFT ←";
+                        } else if (offset < -threshold) {
+                            direction = "RIGHT →";
+                        }
+
+                        updateInfo("direction", direction);
+
+                        // 显示方向
+                        if (direction !== "CENTER") {
+                            ctx.fillStyle = "rgba(255, 255, 0, 0.8)";
+                            ctx.fillRect(
+                                canvas.width / 2 - 80,
+                                canvas.height - 60,
+                                160,
+                                50,
+                            );
+                            ctx.fillStyle = "#000";
+                            ctx.font = "bold 28px Arial";
+                            ctx.textAlign = "center";
+                            ctx.fillText(
+                                direction,
+                                canvas.width / 2,
+                                canvas.height - 25,
+                            );
+                            ctx.textAlign = "left";
+                        }
+
+                        // 调试信息
+                        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                        ctx.fillRect(10, canvas.height - 100, 220, 90);
+                        ctx.fillStyle = "#00ff00";
+                        ctx.font = "14px monospace";
+                        ctx.fillText(
+                            `眼睛: ${eyeCenterX.toFixed(0)}`,
+                            15,
+                            canvas.height - 75,
+                        );
+                        ctx.fillText(
+                            `鼻尖: ${noseTip.x.toFixed(0)}`,
+                            15,
+                            canvas.height - 55,
+                        );
+                        ctx.fillText(
+                            `偏移: ${offset.toFixed(1)}`,
+                            15,
+                            canvas.height - 35,
+                        );
+                        ctx.fillText(
+                            `方向: ${direction}`,
+                            15,
+                            canvas.height - 15,
+                        );
+
+                        if (frameCount % 30 === 0) {
+                            console.log(
+                                `✅ 帧#${frameCount} - 人脸位置: (${box.xMin.toFixed(0)}, ${box.yMin.toFixed(0)})`,
+                            );
+                        }
+                    } else {
+                        // 未检测到人脸
+                        ctx.fillStyle = "rgba(255, 0, 0, 0.8)";
+                        ctx.fillRect(
+                            0,
+                            canvas.height / 2 - 40,
+                            canvas.width,
+                            80,
+                        );
+                        ctx.fillStyle = "#ffffff";
+                        ctx.font = "bold 24px Arial";
+                        ctx.textAlign = "center";
+                        ctx.fillText(
+                            "❌ 未检测到人脸",
+                            canvas.width / 2,
+                            canvas.height / 2 - 5,
+                        );
+                        ctx.font = "16px Arial";
+                        ctx.fillText(
+                            "请调整位置和光线",
+                            canvas.width / 2,
+                            canvas.height / 2 + 25,
+                        );
+                        ctx.textAlign = "left";
+
+                        updateInfo("direction", "-");
+
+                        if (frameCount % 60 === 0 && frameCount > 0) {
+                            console.log(`⚠️ 帧#${frameCount} - 未检测到人脸`);
+                        }
+                    }
+                } catch (error) {
+                    console.error("❌ 检测错误:", error);
+                }
+
+                requestAnimationFrame(detect);
+            }
+
+            // 启动
+            window.addEventListener("load", () => {
+                console.log("📄 页面加载完成");
+                setTimeout(init, 500);
+            });
+        </script>
+    </body>
+</html>
